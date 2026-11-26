@@ -21,6 +21,7 @@ class DeckViewEntity {
     public var championRegion: String = ""
     public var isCancelled: Bool = false
     var history: DeckHistory?
+    var characterDeck: CharacterDeckInfo?
     
     init() {
         
@@ -33,6 +34,44 @@ class DeckViewEntity {
         self.type = type
     }
     
+}
+
+struct CharacterDeckInfo {
+    let sourceURL: String
+    let status: String
+    let missingCards: String
+    let phase: String
+}
+
+struct CharacterSeries {
+    let id: String
+    let title: String
+    let deckCount: Int
+}
+
+func loadCharacterSeries() -> [CharacterSeries] {
+    do {
+        return try getDB().prepare("SELECT s.id,s.nameZh,s.nameEn,COUNT(d.id) FROM character_series s JOIN character_deck d ON d.seriesId=s.id GROUP BY s.id,s.nameZh,s.nameEn,s.sortOrder ORDER BY s.sortOrder").compactMap { row in
+            guard let id = row[0] as? String, let zh = row[1] as? String, let en = row[2] as? String, let count = row[3] as? Int64 else { return nil }
+            return CharacterSeries(id: id, title: L10n.text(zh, en), deckCount: Int(count))
+        }
+    } catch { print("Unable to load character series: \(error)"); return [] }
+}
+
+func loadCharacterDecks(seriesID: String) -> [DeckViewEntity] {
+    do {
+        return try getDB().prepare("SELECT id,characterZh,characterOriginal,phase,phaseZh,title,sourceUrl,status,missingCards FROM character_deck WHERE seriesId=? ORDER BY phase COLLATE NOCASE,characterZh COLLATE NOCASE,id", seriesID).compactMap { row in
+            guard let id = row[0] as? String, let zh = row[1] as? String, let original = row[2] as? String,
+                  let phaseEn = row[3] as? String, let phaseZh = row[4] as? String, let title = row[5] as? String, let source = row[6] as? String,
+                  let status = row[7] as? String, let missing = row[8] as? String else { return nil }
+            let phase = L10n.text(phaseZh, phaseEn)
+            let name = L10n.text(zh, original)
+            let display = phase.isEmpty || phase == "未明确" || phase == name ? name : "\(phase) · \(name)"
+            let deck = DeckViewEntity(id: id, title: display, introduction: title, type: "character")
+            deck.characterDeck = CharacterDeckInfo(sourceURL: source, status: status, missingCards: missing, phase: phase)
+            return deck
+        }
+    } catch { print("Unable to load character decks: \(error)"); return [] }
 }
 
 struct DeckHistoryParagraph: Decodable {

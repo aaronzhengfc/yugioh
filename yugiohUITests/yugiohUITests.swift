@@ -125,6 +125,41 @@ class yugiohUITests: XCTestCase {
         app.buttons["cardSearchCancel"].firstMatch.tap()
     }
 
+    func testLargePrintingListPreviewsThreeAndFindsAnotherPrintingByCode() {
+        let app = launchInEnglish()
+        app.navigationBars.firstMatch.buttons["Search"].tap()
+        let search = app.searchFields["cardSearchField"]
+        search.tap()
+        search.typeText("89631139\n")
+        let card = app.tables.firstMatch.cells.containing(.staticText, identifier: "89631139").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+
+        let panel = app.descendants(matching: .any)["cardPrintingsPanel"].firstMatch
+        let all = panel.buttons["viewAllCardPrintings"]
+        for _ in 0..<8 where !all.isHittable { app.swipeUp() }
+        XCTAssertTrue(all.isHittable)
+        XCTAssertNotNil(all.label.range(of: #"View all [0-9]+ printings"#, options: .regularExpression))
+        XCTAssertEqual(panel.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " · ")).count, 3)
+        captureScreenshot(app, name: "Card detail — printing preview")
+        all.tap()
+
+        let filter = app.searchFields["cardPrintingSearch"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 5))
+        filter.tap()
+        filter.typeText("lob-en001")
+        let cells = app.tables.firstMatch.cells
+        XCTAssertEqual(cells.count, 1)
+        XCTAssertTrue(cells.firstMatch.staticTexts["Legend of Blue Eyes White Dragon"].exists)
+        filter.typeText("xyz")
+        XCTAssertTrue(app.staticTexts["No matching printings"].waitForExistence(timeout: 3))
+        let dismissSearch = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "close"]))
+        dismissSearch.firstMatch.tap()
+        XCTAssertGreaterThan(cells.count, 3)
+        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(all.isHittable)
+    }
+
     func testCardmarketPriceSummary() {
         let app = launchInEnglish()
         app.navigationBars.firstMatch.buttons["Search"].firstMatch.tap()
@@ -289,6 +324,46 @@ class yugiohUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["restrictionOCG"].firstMatch.label, "OCG · 限 1 张")
         XCTAssertEqual(app.staticTexts["restrictionTCG"].firstMatch.label, "TCG · 禁止")
         captureScreenshot(app, name: "卡牌详情 — 禁限状态")
+    }
+
+    func testCardDetailsShowEarliestKnownReleaseDate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appLanguage", "cn", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let searchButton = app.navigationBars.firstMatch.buttons["搜索"].firstMatch
+        XCTAssertTrue(searchButton.waitForExistence(timeout: 15))
+
+        let cases: [(id: String, earliest: String?)] = [
+            ("14558127", "2017-01-14"), ("35699", "2017-05-04"),
+            ("595626", "2019-02-21"), ("324483", "2024-01-18"), ("176393", nil)
+        ]
+        for item in cases {
+            searchButton.tap()
+            let search = app.searchFields["cardSearchField"].firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            search.tap()
+            search.typeText(item.id + "\n")
+            let card = app.tables["cardSearchResults"].firstMatch.cells.containing(.staticText, identifier: item.id).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            let dateInList = card.staticTexts["cardReleaseDate"].firstMatch
+            if let earliest = item.earliest {
+                XCTAssertEqual(dateInList.label, earliest)
+            } else {
+                XCTAssertFalse(dateInList.exists)
+            }
+            card.tap()
+            XCTAssertTrue(app.navigationBars["卡牌详情"].firstMatch.waitForExistence(timeout: 5))
+            let dates = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cardReleaseDate"))
+            XCTAssertEqual(dates.count, item.earliest == nil ? 0 : 1)
+            if let earliest = item.earliest {
+                XCTAssertEqual(dates.firstMatch.label, earliest)
+                assertCardMetadataFitsOneRow(in: app, screen: app.frame, expectedID: item.id)
+            }
+            XCTAssertTrue(app.staticTexts["restrictionOCG"].exists && app.staticTexts["restrictionTCG"].exists)
+            XCTAssertFalse(app.staticTexts["首发日期"].exists)
+            app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
+            app.buttons["clearCardSearch"].firstMatch.tap()
+        }
     }
 
     func testMyDeckAddsFromPickerAndFavoriteDoesNotAddCard() throws {
@@ -540,6 +615,52 @@ class yugiohUITests: XCTestCase {
         XCTAssertFalse(app.alerts.buttons["Add to Collection"].exists)
         app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
         XCTAssertEqual(totalCount.label, beforeCount, "Unrecognized scans must not change collection")
+    }
+
+    func testCharacterDeckNavigationToGXDeck() {
+        let app = launchInEnglish()
+        app.buttons["decksTab"].firstMatch.tap()
+        let entry = app.tables.firstMatch.cells["characterDeckEntry"].firstMatch
+        for _ in 0..<5 where !entry.isHittable { app.tables.firstMatch.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reference Decks"].exists)
+        XCTAssertTrue(app.tables.firstMatch.cells["championshipEntry"].exists)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["Character Decks"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tables.firstMatch.cells["characterSeries-r"].exists)
+        let series = app.tables.firstMatch.cells["characterSeries-gx"].firstMatch
+        XCTAssertTrue(series.waitForExistence(timeout: 5))
+        series.tap()
+        let deck = app.tables.firstMatch.cells.firstMatch
+        XCTAssertTrue(deck.waitForExistence(timeout: 5))
+        deck.tap()
+        XCTAssertTrue(app.collectionViews.firstMatch.cells.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["View deck source"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Main 40")).firstMatch.exists)
+    }
+
+    func testCharacterDeckNavigationUsesChineseNames() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appLanguage", "cn", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        XCTAssertTrue(app.buttons["decksTab"].firstMatch.waitForExistence(timeout: 15))
+        app.buttons["decksTab"].firstMatch.tap()
+        let entry = app.tables.firstMatch.cells["characterDeckEntry"].firstMatch
+        for _ in 0..<5 where !entry.isHittable { app.tables.firstMatch.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["参考卡组"].exists)
+        XCTAssertTrue(app.tables.firstMatch.cells["championshipEntry"].exists)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["动漫卡组"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.tables.firstMatch.cells.count, 3)
+        XCTAssertFalse(app.tables.firstMatch.cells["characterSeries-r"].exists)
+        app.tables.firstMatch.cells["characterSeries-gx"].firstMatch.tap()
+        let deck = app.tables.firstMatch.cells.firstMatch
+        XCTAssertTrue(deck.waitForExistence(timeout: 5))
+        XCTAssertTrue(deck.label.unicodeScalars.contains { (0x4E00...0x9FFF).contains(Int($0.value)) })
+        deck.tap()
+        XCTAssertTrue(app.collectionViews.firstMatch.cells.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["查看卡组来源"].exists)
     }
 
     func testWorldChampionshipsAreGroupedBehindEntry() {

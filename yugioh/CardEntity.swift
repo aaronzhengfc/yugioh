@@ -20,12 +20,6 @@ class CardEntity {
     var enDesc: String! = ""
     var cnDesc: String! = ""
     
-    //
-    var archetype: String! = ""
-    
-    //
-    var frameType: String! = ""
-    
     // 种族，鸟兽，念动力，等等
     var race: String! = ""
     
@@ -37,9 +31,6 @@ class CardEntity {
     
     //
     var cardImages: String! = ""
-    
-    //
-    var cardPrices: String! = ""
     
     //
     var cardSets: String! = ""
@@ -60,17 +51,10 @@ class CardEntity {
     // 连接，数字表示
     var linkval: String! = ""
     
-    // 连接标记，大概为 左上，左下
-    var linkmarkers: String! = ""
-    
-    //
-    var banlistInfo: String! = ""
-    
-    //
-    var miscInfo: String! = ""
-    
     //
     var startDate: String! = ""
+    var ocgReleaseDate: String?
+    var tcgReleaseDate: String?
     
     // 额外添加属性
     // var url: String! = ""
@@ -83,37 +67,19 @@ class CardEntity {
     
     
     func getName() -> String! {
-        if language == "cn", !cnName.isEmpty { return (isAITranslated(cardID: id ?? "", field: 1) ? "[AI译] " : "") + cnName }
+        if language == "cn", !cnName.isEmpty { return cnName }
         if !enName.isEmpty { return language == "cn" ? "[待译] " + enName : enName }
         if !cnName.isEmpty { return "[English unavailable] " + cnName }
         return id
     }
 
     func getDesc() -> String! {
-        if language == "cn", !cnDesc.isEmpty { return (isAITranslated(cardID: id ?? "", field: 2) ? "[AI译] " : "") + cnDesc }
+        if language == "cn", !cnDesc.isEmpty { return cnDesc }
         if !enDesc.isEmpty { return language == "cn" ? "[待译] " + enDesc : enDesc }
         if !cnDesc.isEmpty { return "[English unavailable] " + cnDesc }
         return ""
     }
 
-    func getArchetype() -> String! {
-        var r = ""
-        if(language == "en") {
-            r = archetype;
-        } else {
-            r = getValue(key: "archietype", subKey: archetype, language: language)
-        }
-        
-        if(r == "") {
-            return "-";
-        }
-        return r;
-    }
-    
-    func getFrameType() -> String! {
-        return frameType;
-    }
-    
     func getRace() -> String!  {
         
         
@@ -179,10 +145,6 @@ class CardEntity {
         return cardImages;
     }
     
-    func getCardPrices() -> String {
-        return cardPrices;
-    }
-    
     func getCardSets() -> String {
         return cardSets;
     }
@@ -205,14 +167,6 @@ class CardEntity {
     
     func getLinkval() -> String {
         return linkval;
-    }
-    
-    func getLinkmarkers() -> String {
-        return linkmarkers;
-    }
-    
-    func getBanlistInfo() -> String {
-        return banlistInfo;
     }
     
     func getBanlistInfoText() -> String {
@@ -278,13 +232,13 @@ final class PhysicalCardScanMatcher {
     static func loadJapaneseNames(from database: Connection) -> [String: [String]] {
         var result: [String: [String]] = [:]
         do {
-            for row in try database.prepare("SELECT cardId, name, ruby FROM card_name_japanese") {
+            for row in try database.prepare("SELECT id, jpName, jpRuby FROM newpro WHERE jpName IS NOT NULL AND jpName <> ''") {
                 guard let id = row[0] as? Int64, let name = row[1] as? String, !name.isEmpty else { continue }
                 let ruby = row[2] as? String ?? ""
                 result[String(id)] = [name, ruby].filter { !$0.isEmpty }
             }
         } catch {
-            // A catalogue from an older installation may not contain the table.
+            // A catalogue from an older installation may not contain these columns.
             // Other matching methods remain usable until a catalogue is updated.
         }
         return result

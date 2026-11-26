@@ -17,3 +17,5 @@ Universal Link domain association still requires the matching Associated Domains
 
 These values are excluded from future Git commits, but will be present in the built app.
 This change does not remove values from existing Git history.
+
+For Cardmarket history, optionally set `CARDMARKET_HISTORY_BASE_URL` in `Local.xcconfig` to the public HTTPS folder containing `cards/`. Escape `//` as above. Rebuild the app after changing it. No OSS credentials belong in the app.

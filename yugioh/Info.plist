@@ -38,6 +38,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>CardmarketHistoryBaseURL</key>
+	<string>$(CARDMARKET_HISTORY_BASE_URL)</string>
 	<key>WeChatAppID</key>
 	<string>$(WECHAT_APP_ID)</string>
 	<key>WeChatUniversalLink</key>

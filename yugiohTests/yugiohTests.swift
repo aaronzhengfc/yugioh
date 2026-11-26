@@ -6,7 +6,125 @@ import SQLite
 @testable import yugioh
 
 class yugiohTests: XCTestCase {
-    func testPhysicalScanWithoutJapaneseNameTableStillMatchesExistingNames() throws {
+    func testCharacterDeckCatalogueAndOriginalDeckRecipe() throws {
+        let series = loadCharacterSeries()
+        XCTAssertEqual(series.map(\.id), ["dm", "gx", "5ds"])
+        XCTAssertEqual(series.map(\.deckCount), [85, 34, 11])
+        let decks = loadCharacterDecks(seriesID: "dm")
+        let yugi = try XCTUnwrap(decks.first { $0.id == "character-3" })
+        XCTAssertEqual(yugi.characterDeck?.status, "complete")
+        let cards = loadHistoryCards(id: yugi.id)
+        XCTAssertEqual(cards["0"]?.reduce(0) { $0 + $1.number }, 40)
+        XCTAssertEqual(cards["1"]?.reduce(0) { $0 + $1.number }, 15)
+        XCTAssertEqual(cards["2"]?.reduce(0) { $0 + $1.number }, 2)
+        XCTAssertTrue((cards["0"] ?? []).contains { $0.id == "46986414" })
+    }
+
+    func testCharacterDeckNamesFollowLanguage() throws {
+        let old = AppLanguage.current
+        defer { AppLanguage.current = old }
+        AppLanguage.current = .simplifiedChinese
+        let chinese = try XCTUnwrap(loadCharacterDecks(seriesID: "dm").first { $0.id == "character-3" })
+        XCTAssertEqual(chinese.title, "决斗者王国 · 武藤游戏")
+        XCTAssertEqual(chinese.characterDeck?.phase, "决斗者王国")
+        for series in loadCharacterSeries() {
+            for deck in loadCharacterDecks(seriesID: series.id) {
+                XCTAssertTrue(deck.title.unicodeScalars.contains { (0x4E00...0x9FFF).contains(Int($0.value)) }, deck.title)
+            }
+        }
+        AppLanguage.current = .english
+        let english = try XCTUnwrap(loadCharacterDecks(seriesID: "dm").first { $0.id == "character-3" })
+        XCTAssertEqual(english.title, "Duelist Kingdom · Mutou Yugi")
+        XCTAssertEqual(english.characterDeck?.phase, "Duelist Kingdom")
+    }
+
+    func testCharacterDecksKeepEachPhaseTogetherInBothLanguages() {
+        let old = AppLanguage.current
+        defer { AppLanguage.current = old }
+        for selected in [AppLanguage.simplifiedChinese, .english] {
+            AppLanguage.current = selected
+            for series in loadCharacterSeries() {
+                let decks = loadCharacterDecks(seriesID: series.id)
+                var previous = ""
+                var finished: Set<String> = []
+                for deck in decks {
+                    guard let phase = deck.characterDeck?.phase else { return XCTFail("Missing phase") }
+                    XCTAssertTrue(deck.title.hasPrefix(phase + " · "), deck.title)
+                    if phase != previous {
+                        XCTAssertFalse(finished.contains(phase), "Phase repeated after another: \(phase)")
+                        if !previous.isEmpty { finished.insert(previous) }
+                        previous = phase
+                    }
+                }
+            }
+        }
+    }
+
+    func testCharacterDecksShowMissingCards() {
+        let missing = loadCharacterDecks(seriesID: "dm").first { $0.id == "character-31" }
+        XCTAssertEqual(missing?.characterDeck?.status, "partial")
+        XCTAssertTrue(missing?.characterDeck?.missingCards.contains("Card of Last Will") == true)
+        XCTAssertEqual(loadCharacterDecks(seriesID: "dm").first { $0.id == "character-48" }?.characterDeck?.status, "complete")
+    }
+
+    func testBundledCardFieldsRemainCorrectAfterDatabaseSlimming() {
+        let card = getCardEntity(id: "89631139")
+        XCTAssertEqual(card.enName, "Blue-Eyes White Dragon")
+        XCTAssertEqual(card.cnName, "青眼白龙")
+        XCTAssertEqual(card.race, "Dragon")
+        XCTAssertEqual(card.type, "Normal Monster")
+        XCTAssertEqual(card.attribute, "LIGHT")
+        XCTAssertEqual(card.atk, "3000")
+        XCTAssertEqual(card.def, "2500")
+        XCTAssertEqual(card.level, "8")
+        XCTAssertEqual(card.startDate, "1999-03-06")
+        XCTAssertEqual(card.ocgReleaseDate, "1999-03-06")
+        XCTAssertEqual(card.tcgReleaseDate, "2002-03-08")
+        XCTAssertFalse(card.cardImages.isEmpty)
+        XCTAssertFalse(card.cardSets.isEmpty)
+    }
+
+    func testCardsSortByEarliestKnownReleaseAndKeepUnknownDatesLast() throws {
+        let tcgFirst = getCardEntity(id: "35699")
+        XCTAssertEqual(tcgFirst.ocgReleaseDate, "2017-09-09")
+        XCTAssertEqual(tcgFirst.tcgReleaseDate, "2017-05-04")
+        XCTAssertEqual(tcgFirst.getStartDate(), "2017-05-04")
+
+        let tcgOnly = getCardEntity(id: "324483")
+        XCTAssertNil(tcgOnly.ocgReleaseDate)
+        XCTAssertEqual(tcgOnly.getStartDate(), "2024-01-18")
+
+        let cards = getCardEntity()
+        let unknown = try XCTUnwrap(cards.firstIndex { $0.getStartDate().isEmpty })
+        XCTAssertTrue(cards[unknown...].allSatisfy {
+            $0.getStartDate().isEmpty && $0.ocgReleaseDate == nil && $0.tcgReleaseDate == nil
+        })
+        XCTAssertTrue(cards.allSatisfy { $0.getStartDate() != "1990-01-01" })
+        for (left, right) in zip(cards, cards.dropFirst()) {
+            if left.getStartDate() == right.getStartDate() {
+                XCTAssertGreaterThan(Int(left.id) ?? 0, Int(right.id) ?? 0)
+            } else {
+                XCTAssertGreaterThan(left.getStartDate(), right.getStartDate())
+            }
+        }
+    }
+
+    func testWorldChampionsLoadFromHistoryWithoutLegacyDeckTable() throws {
+        let legacyCount = try getDB().scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='newdeck'") as? Int64
+        XCTAssertEqual(legacyCount, 0)
+        let years = loadDeckHistory()
+        XCTAssertEqual(years.count, 24)
+        let year2016 = try XCTUnwrap(years.first { $0.year == 2016 })
+        let champion = try XCTUnwrap(year2016.decks.first { $0.id == "wcs2016-1" })
+        XCTAssertEqual(champion.type, "history")
+        XCTAssertTrue(champion.history?.hasRecipe == true)
+        let cards = loadHistoryCards(id: champion.id)
+        XCTAssertEqual(cards["0"]?.reduce(0) { $0 + $1.number }, 42)
+        XCTAssertEqual(cards["1"]?.reduce(0) { $0 + $1.number }, 15)
+        XCTAssertEqual(cards["2"]?.reduce(0) { $0 + $1.number }, 15)
+    }
+
+    func testPhysicalScanWithoutJapaneseNameColumnsStillMatchesExistingNames() throws {
         let olderCatalogue = try Connection(.inMemory)
         let japaneseNames = PhysicalCardScanMatcher.loadJapaneseNames(from: olderCatalogue)
         XCTAssertTrue(japaneseNames.isEmpty)
@@ -14,6 +132,18 @@ class yugiohTests: XCTestCase {
         let matcher = PhysicalCardScanMatcher(cards: [card], japaneseNames: japaneseNames)
         XCTAssertEqual(matcher.find(lines: ["Blue-Eyes White Dragon"]).first?.card.id, "89631139")
         XCTAssertEqual(matcher.find(lines: ["89631139"]).first?.card.id, "89631139")
+    }
+
+    func testPhysicalScanLoadsJapaneseNamesFromCardCatalogue() throws {
+        let catalogue = try Connection(.inMemory)
+        try catalogue.run("CREATE TABLE newpro (id INTEGER PRIMARY KEY, jpName TEXT, jpRuby TEXT)")
+        try catalogue.run("INSERT INTO newpro VALUES (89631139, '青眼の白龍', 'ブルーアイズ')")
+        try catalogue.run("INSERT INTO newpro VALUES (2, 'ブラック・マジシャン', NULL)")
+        try catalogue.run("INSERT INTO newpro VALUES (3, NULL, NULL)")
+        let names = PhysicalCardScanMatcher.loadJapaneseNames(from: catalogue)
+        XCTAssertEqual(names["89631139"], ["青眼の白龍", "ブルーアイズ"])
+        XCTAssertEqual(names["2"], ["ブラック・マジシャン"])
+        XCTAssertNil(names["3"])
     }
 
     func testPhysicalScanMatchesJapaneseNameAndReadingWithoutLosingVoicing() {
@@ -270,22 +400,26 @@ class yugiohTests: XCTestCase {
         XCTAssertTrue(skill.getDesc().contains("恐龙族·不死族·岩石族"))
         let alias = getCardEntity(id: "100420006")
         XCTAssertEqual(alias.getName(), "异度归零地")
-        XCTAssertTrue(alias.getDesc().hasPrefix("[AI译]"))
+        XCTAssertTrue(alias.getDesc().contains("恐龙族融合怪兽"))
     }
 
-    func testAITranslationIsMarkedAndSearchableWithoutAffectingEnglish() {
+    func testVerifiedChineseIsSearchableAndUnverifiedEffectsFallBackToEnglish() {
         let previous = AppLanguage.current
         defer { AppLanguage.current = previous }
         let card = getCardEntity(id: "100420016")
         AppLanguage.current = .simplifiedChinese
-        XCTAssertTrue(card.getName().hasPrefix("[AI译] "))
-        XCTAssertTrue(card.getDesc().hasPrefix("[AI译] "))
+        XCTAssertEqual(card.getName(), "对击斗魂 螺旋")
+        XCTAssertTrue(card.getDesc().contains("不可在同一连锁上发动"))
         var search = CardSearchCriteria.empty
-        search.query = "征服之魂 螺禅"
+        search.query = "对击斗魂 螺旋"
         XCTAssertEqual(search.filter([card]).first?.id, card.id)
+        let prerelease = getCardEntity(id: "101205006")
+        XCTAssertFalse(prerelease.cnName.isEmpty)
+        XCTAssertTrue(prerelease.cnDesc.isEmpty)
+        XCTAssertEqual(prerelease.getDesc(), "[待译] " + prerelease.enDesc)
         AppLanguage.current = .english
         XCTAssertEqual(card.getName(), "Vanquish Soul - Razen")
-        XCTAssertFalse(card.getDesc().hasPrefix("[AI译] "))
+        XCTAssertEqual(card.getDesc(), card.enDesc)
     }
 
     @MainActor

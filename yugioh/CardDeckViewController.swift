@@ -49,6 +49,14 @@ class CardDeckViewController: UIViewController {
         view.addSubview(heading)
         let name = makeLabel(deckViewEntity.title, style: .headline, color: .label)
         heading.addArrangedSubview(name)
+        if let character = deckViewEntity.characterDeck {
+            heading.addArrangedSubview(makeLabel(L10n.text("玩家公开卡组 · \(character.phase)", "User-published deck · \(character.phase)"), style: .caption1))
+            if character.status == "unavailable" {
+                heading.addArrangedSubview(makeLabel(L10n.text("配方暂未取得。", "Deck list unavailable."), style: .subheadline))
+            } else if character.status == "partial" {
+                heading.addArrangedSubview(makeLabel(L10n.text("本地卡库缺少：\(character.missingCards)", "Missing from local catalogue: \(character.missingCards)"), style: .subheadline))
+            }
+        }
         if let history = deckViewEntity.history {
             heading.addArrangedSubview(makeLabel(L10n.text("\(history.year) 世界锦标赛 · \(history.placement)", "\(history.year) World Championship · \(history.placement)"), style: .caption1))
             heading.addArrangedSubview(makeLabel(deckViewEntity.champion + " · " + deckViewEntity.championRegion, style: .subheadline))
@@ -200,10 +208,10 @@ class CardDeckViewController: UIViewController {
         //代表是自己的卡组，所以必须请求数据
         if(deckViewEntity.type == "self") {
             deckEntitys = deckService.list();
-        } else if deckViewEntity.type == "history" {
+        } else if deckViewEntity.type == "history" || deckViewEntity.type == "character" {
             deckEntitys = loadHistoryCards(id: deckViewEntity.id)
         } else {
-            deckEntitys = getDeckEntity(deckFormat: deckViewEntity.type, deckName: deckViewEntity.id)
+            deckEntitys = ["0": [], "1": [], "2": []]
         }
         
     

@@ -105,13 +105,39 @@ final class BanlistCardsViewController: UITableViewController {
         // Artwork passwords and pre-release IDs can refer to the same card.
         let allCards = getCardEntity()
         for status in CardRestriction.allCases {
-            var canonicalCards: [String: CardEntity] = [:]
-            for card in allCards where values[card.id] == status {
-                let id = BanlistService.shared.canonicalID(for: card.id)
-                if canonicalCards[id] == nil || card.id == id { canonicalCards[id] = card }
+            let cards = Self.orderedCards(allCards, restrictions: values, status: status) {
+                BanlistService.shared.canonicalID(for: $0)
             }
-            let cards = canonicalCards.values.sorted { $0.getName().localizedStandardCompare($1.getName()) == .orderedAscending }
             if status != .unlimited || !cards.isEmpty { sections.append((status, cards)) }
+        }
+    }
+
+    static func orderedCards(_ allCards: [CardEntity], restrictions: [String: CardRestriction],
+                             status: CardRestriction, canonicalID: (String) -> String) -> [CardEntity] {
+        func idPrecedes(_ lhs: String, _ rhs: String) -> Bool {
+            switch (UInt64(lhs), UInt64(rhs)) {
+            case let (left?, right?) where left != right: return left < right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs < rhs
+            }
+        }
+
+        var canonicalCards: [String: CardEntity] = [:]
+        for card in allCards {
+            guard let cardID = card.id, restrictions[cardID] == status else { continue }
+            let id = canonicalID(cardID)
+            if let existing = canonicalCards[id], let existingID = existing.id {
+                if existingID == id || (cardID != id && !idPrecedes(cardID, existingID)) { continue }
+            }
+            canonicalCards[id] = card
+        }
+
+        // Use a fixed language and locale so changing the app language does not reorder cards.
+        let locale = Locale(identifier: "en_US_POSIX")
+        return canonicalCards.values.sorted { lhs, rhs in
+            let order = (lhs.enName ?? "").compare(rhs.enName ?? "", options: [.caseInsensitive, .numeric], locale: locale)
+            return order == .orderedSame ? idPrecedes(lhs.id ?? "", rhs.id ?? "") : order == .orderedAscending
         }
     }
 

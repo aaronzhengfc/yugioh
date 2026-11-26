@@ -2,6 +2,46 @@ import XCTest
 @testable import yugioh
 
 final class BanlistTests: XCTestCase {
+    func testBanlistCardOrderIsIndependentOfDisplayLanguage() throws {
+        let originalLanguage = AppLanguage.current
+        defer { AppLanguage.current = originalLanguage }
+        let service = BanlistService.shared
+        let allCards = getCardEntity()
+        for format in CardFormat.allCases {
+            let release = try XCTUnwrap(service.latest(for: format))
+            let restrictions = try XCTUnwrap(service.cards(in: release))
+            for status in CardRestriction.allCases {
+                AppLanguage.current = .simplifiedChinese
+                let chinese = BanlistCardsViewController.orderedCards(allCards, restrictions: restrictions, status: status) {
+                    service.canonicalID(for: $0)
+                }.map { $0.id ?? "" }
+                AppLanguage.current = .english
+                let english = BanlistCardsViewController.orderedCards(allCards, restrictions: restrictions, status: status) {
+                    service.canonicalID(for: $0)
+                }.map { $0.id ?? "" }
+                XCTAssertEqual(chinese, english, "\(format) \(status)")
+            }
+        }
+    }
+
+    func testBanlistOrderingUsesEnglishNamesAndStableAliasSelection() {
+        func card(_ id: String, _ english: String, _ chinese: String) -> CardEntity {
+            let result = CardEntity()
+            result.id = id
+            result.enName = english
+            result.cnName = chinese
+            return result
+        }
+        let cards = [card("20", "Alpha", "终"), card("2", "Alpha", "终"),
+                     card("3", "Beta", "啊"), card("4", "Beta", "啊")]
+        let restrictions = Dictionary(uniqueKeysWithValues: cards.map { ($0.id!, CardRestriction.forbidden) })
+        let canonical: (String) -> String = { $0 == "20" || $0 == "2" ? "99" : $0 }
+        let ordered = BanlistCardsViewController.orderedCards(cards, restrictions: restrictions, status: .forbidden, canonicalID: canonical)
+        let reversed = BanlistCardsViewController.orderedCards(Array(cards.reversed()), restrictions: restrictions, status: .forbidden, canonicalID: canonical)
+        XCTAssertEqual(ordered.map { $0.id! }, ["2", "3", "4"])
+        XCTAssertEqual(reversed.map { $0.id! }, ordered.map { $0.id! })
+    }
+
     func testCardSearchSnapshotPreservesCrossFieldMatchingAndValues() {
         let card = CardEntity()
         card.id = "89631139"

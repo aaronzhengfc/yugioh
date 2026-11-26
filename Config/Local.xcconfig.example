@@ -2,3 +2,6 @@
 WECHAT_APP_ID = YOUR_WECHAT_APP_ID
 // Escape URL slashes in xcconfig, e.g. https:/$()/your-domain.example/wechat/
 WECHAT_UNIVERSAL_LINK =
+
+// Public OSS base URL, e.g. https:/$()/example.com/prices/
+CARDMARKET_HISTORY_BASE_URL =

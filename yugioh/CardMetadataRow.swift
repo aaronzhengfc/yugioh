@@ -47,7 +47,7 @@ final class CardMetadataRow: UIScrollView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(cardID: String, date: String, release: BanlistRelease? = nil) {
+    func configure(cardID: String, date: String = "", release: BanlistRelease? = nil) {
         ocg.configure(cardID: cardID, format: .ocg, release: release)
         tcg.configure(cardID: cardID, format: .tcg, release: release)
         cardNumber.text = cardID

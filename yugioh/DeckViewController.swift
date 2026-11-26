@@ -3,6 +3,9 @@ import UIKit
 class DeckViewController: UIViewController {
     @IBOutlet weak var tableView: UITableView!
     var showsWorldChampionships = false
+    var showsCharacterSeries = false
+    var characterSeriesID: String?
+    var characterSeriesTitle: String?
     private var rootController: ViewController?
 
     private struct Section {
@@ -13,7 +16,7 @@ class DeckViewController: UIViewController {
     private var summaries: [String: String] = [:]
 
     override func loadView() {
-        guard showsWorldChampionships else {
+        guard showsWorldChampionships || showsCharacterSeries || characterSeriesID != nil else {
             super.loadView()
             return
         }
@@ -40,6 +43,12 @@ class DeckViewController: UIViewController {
                 summaries[key] = L10n.text("OCG / TCG · 按生效日期查看", "OCG / TCG · Browse by effective date")
             } else if deck.type == "championship-list" {
                 summaries[key] = L10n.text("查看历年世界锦标赛卡组", "Browse decks by World Championship year")
+            } else if deck.type == "character-list" {
+                summaries[key] = L10n.text("按作品和角色浏览公开卡组", "Browse public decks by series and character")
+            } else if deck.type == "character-series" {
+                summaries[key] = deck.introduction
+            } else if deck.characterDeck?.status == "unavailable" {
+                summaries[key] = L10n.text("配方暂未取得", "Deck list unavailable")
             } else if deck.type == "star" {
                 let count = CardService().list().count
                 summaries[key] = L10n.text("已收藏 \(count) 张卡牌", "\(count) favorite cards")
@@ -51,11 +60,12 @@ class DeckViewController: UIViewController {
                     summaries[key] = history.recipeLabel
                     continue
                 }
-                let cards = deck.type == "history" ? loadHistoryCards(id: deck.id)
-                    : (deck.type == "self" ? DeckService().list() : getDeckEntity(deckFormat: deck.type, deckName: deck.id))
+                let cards = ["history", "character"].contains(deck.type) ? loadHistoryCards(id: deck.id)
+                    : (deck.type == "self" ? DeckService().list() : [:])
                 let counts = (0...2).map { (cards[String($0)] ?? []).reduce(0) { $0 + $1.number } }
                 let side = deck.history?.recipeStatus == "partial" ? L10n.text("待补", "Pending") : String(counts[1])
-                summaries[key] = L10n.text("主 \(counts[0])   ·   额外 \(counts[2])   ·   副 \(side)", "Main \(counts[0]) · Extra \(counts[2]) · Side \(side)")
+                let suffix = deck.characterDeck?.status == "partial" ? L10n.text(" · 有卡片待补", " · Cards missing") : ""
+                summaries[key] = L10n.text("主 \(counts[0])   ·   额外 \(counts[2])   ·   副 \(side)", "Main \(counts[0]) · Extra \(counts[2]) · Side \(side)") + suffix
             }
         }
         tableView.reloadData()
@@ -67,21 +77,26 @@ class DeckViewController: UIViewController {
         if showsWorldChampionships {
             title = L10n.text("冠军卡组", "World Champions")
             let history = loadDeckHistory()
-            if history.isEmpty {
-                sections = [Section(title: L10n.text("历届世界冠军", "World Champions"), decks: decks.filter { $0.type == "worldchampionship" })]
-            } else {
-                sections = history.map { Section(title: L10n.text("\($0.year) 世界锦标赛", "\($0.year) World Championship"), decks: $0.decks) }
+            sections = history.map { Section(title: L10n.text("\($0.year) 世界锦标赛", "\($0.year) World Championship"), decks: $0.decks) }
+        } else if showsCharacterSeries {
+            title = L10n.text("动漫卡组", "Character Decks")
+            let series = loadCharacterSeries().map { item in
+                DeckViewEntity(id: item.id, title: item.title, introduction: L10n.text("\(item.deckCount) 副卡组", "\(item.deckCount) decks"), type: "character-series")
             }
+            sections = [Section(title: L10n.text("作品系列", "Series"), decks: series)]
+        } else if let id = characterSeriesID {
+            title = characterSeriesTitle
+            sections = [Section(title: L10n.text("角色卡组", "Character decks"), decks: loadCharacterDecks(seriesID: id))]
         } else {
             let physical = DeckViewEntity(id: "physical", title: L10n.text("我的实际卡", "My Physical Cards"), introduction: "", type: "physical")
             sections = [Section(title: L10n.text("我的空间", "My Collection"), decks: decks.filter { $0.type == "star" || $0.type == "self" } + [physical])]
             sections.append(Section(title: L10n.text("禁限卡档案", "Forbidden & Limited Archive"), decks: [
                 DeckViewEntity(id: "banlists", title: L10n.text("历期禁限表", "Forbidden & Limited Lists"), introduction: "", type: "banlist")
             ]))
-            sections.append(Section(title: L10n.text("冠军卡组", "World Champions"), decks: [
-                DeckViewEntity(id: "championships", title: L10n.text("冠军卡组", "World Champions"), introduction: "", type: "championship-list")
+            sections.append(Section(title: L10n.text("参考卡组", "Reference Decks"), decks: [
+                DeckViewEntity(id: "championships", title: L10n.text("冠军卡组", "World Champions"), introduction: "", type: "championship-list"),
+                DeckViewEntity(id: "characters", title: L10n.text("动漫卡组", "Character Decks"), introduction: "", type: "character-list")
             ]))
-            sections.append(Section(title: L10n.text("经典卡组", "Classic Decks"), decks: decks.filter { !["star", "self", "worldchampionship"].contains($0.type) }))
         }
         sections.removeAll { $0.decks.isEmpty }
         view.backgroundColor = .systemGroupedBackground
@@ -110,7 +125,7 @@ extension DeckViewController: UITableViewDelegate, UITableViewDataSource {
         let cell = tableView.dequeueReusableCell(withIdentifier: "DeckCard", for: indexPath) as! DeckTableCell
         let deck = sections[indexPath.section].decks[indexPath.row]
         cell.configure(deck, detail: summaries[deck.type + ":" + deck.id] ?? "")
-        cell.accessibilityIdentifier = deck.type == "physical" ? "physicalCollectionEntry" : (deck.type == "championship-list" ? "championshipEntry" : nil)
+        cell.accessibilityIdentifier = deck.type == "physical" ? "physicalCollectionEntry" : (deck.type == "championship-list" ? "championshipEntry" : (deck.type == "character-list" ? "characterDeckEntry" : (deck.type == "character-series" ? "characterSeries-\(deck.id)" : (deck.type == "character" ? deck.id : nil))))
         return cell
     }
 
@@ -158,6 +173,13 @@ extension DeckViewController: UITableViewDelegate, UITableViewDataSource {
             let controller = DeckViewController(nibName: nil, bundle: nil)
             controller.showsWorldChampionships = true
             controller.rootController = tabBarController as? ViewController
+            controller.hidesBottomBarWhenPushed = true
+            navigationController?.pushViewController(controller, animated: true)
+        } else if deck.type == "character-list" || deck.type == "character-series" {
+            let controller = DeckViewController(nibName: nil, bundle: nil)
+            controller.showsCharacterSeries = deck.type == "character-list"
+            if deck.type == "character-series" { controller.characterSeriesID = deck.id; controller.characterSeriesTitle = deck.title }
+            controller.rootController = rootController ?? (tabBarController as? ViewController)
             controller.hidesBottomBarWhenPushed = true
             navigationController?.pushViewController(controller, animated: true)
         } else if deck.type == "star" {
