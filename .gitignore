@@ -21,6 +21,7 @@ xcuserdata/
 .DS_Store
 *.moved-aside
 *.xcuserstate
+IDEWorkspaceChecks.plist
 
 ## Obj-C/Swift specific
 *.hmap
@@ -45,6 +46,9 @@ playground.xcworkspace
 # https://guides.cocoapods.org/using/using-cocoapods.html#should-i-check-the-pods-directory-into-source-control
 #
 Pods/
+
+# Superseded by WechatOpenSDK-XCFramework in the Podfile
+/yugioh/libWeChatSDK.a
 
 # Carthage
 #
@@ -78,13 +82,13 @@ __pycache__/
 /*.xlsx.inspect.ndjson
 /outputs/
 
+# Offline card database maintenance
+/scripts/
+/data/
+
 # Standalone Cardmarket price archive
 /CARDMARKET_ARCHIVE.md
 /.github/workflows/cardmarket-archive.yml
-/scripts/archive_cardmarket_guide.py
-/scripts/cardmarket_history.py
-/scripts/test_archive_cardmarket_guide.py
-/scripts/test_cardmarket_history.py
 
 # Local AI assistant directories
 .ai/
